@@ -1,0 +1,81 @@
+name: Application catalog
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '43 19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: catalog-check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: node --test catalog.test.mjs
+      - name: Require an increasing revision for catalog changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eu
+          if git cat-file -e "$BASE:catalog.json" && ! git diff --quiet "$BASE" HEAD -- catalog.json; then
+            old=$(git show "$BASE:catalog.json" | jq -er '.revision')
+            test "$(jq -er '.revision' catalog.json)" -gt "$old"
+          fi
+      - run: python3 check_assets.py
+      - name: Check upstream and report a candidate for review
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node catalog.mjs --upstream
+
+  publish:
+    needs: check
+    if: github.repository == 'qiweiff/star-ssh-appstore' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency: catalog-publish
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - id: revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          tag="catalog-$(jq -er '.revision' catalog.json)"
+          existing=$(git ls-remote --refs origin "refs/tags/$tag")
+          if test -z "$existing"; then echo "tag=$tag" >> "$GITHUB_OUTPUT"; fi
+      - name: Sign with the dedicated catalog key
+        if: steps.revision.outputs.tag != ''
+        env:
+          CATALOG_SIGNING_KEY: ${{ secrets.CATALOG_SIGNING_KEY }}
+        run: node catalog.mjs --publish
+      - name: Publish a single signed envelope
+        if: steps.revision.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.revision.outputs.tag }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes 'StarSSH 应用目录。客户端会在读取应用信息前验证签名。' catalog.signed.json
