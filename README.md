@@ -1,2 +1,23 @@
-# star-ssh-appstore
-StarSSH 应用商店 · 独立更新的签名应用目录，支持 Linux amd64 与 arm64。Signed application catalog for StarSSH.
+# StarSSH 应用商店
+
+这个仓库维护 [StarSSH](https://github.com/qiweiff/star-ssh) 工作区的应用目录。使用支持应用商店的客户端，在目标服务器工作区打开「应用商店」。目录更新不要求重新安装客户端。
+
+| 应用 | 如何使用 |
+| --- | --- |
+| Nginx | 打开已有的「证书/网站」管理界面，继续使用离线内置版、官方源和 StarSSH 独立版。 |
+| [Xray-core](https://github.com/XTLS/Xray-core) | 在 Linux amd64 或 arm64 上安装原生版本，配置并校验后手动启动。 |
+
+[查看目录](catalog.json) · [下载签名目录](https://github.com/qiweiff/star-ssh-appstore/releases/latest/download/catalog.signed.json) · [检查记录](https://github.com/qiweiff/star-ssh-appstore/actions)
+
+## 更新应用版本
+
+1. 从 main 创建短期分支。使用 Node.js 22 运行 `node catalog.mjs --upstream`，上游稳定版变化时会输出候选版本并以非零状态退出。每天的定时检查也会报告差异。
+2. 核对 [上游正式发布记录](https://github.com/XTLS/Xray-core/releases) 和两个架构的 SHA-256。在 `catalog.json` 中将新版本放在首位，最多保留六个版本。任何目录改动都要增加 `revision`。
+3. 运行 `node --test catalog.test.mjs` 和 `python3 check_assets.py`。后者下载并校验 ZIP、必需文件及 ELF 架构，不执行下载的程序。
+4. 发起 PR。检查通过并合并到 main 后，Actions 用专用 Ed25519 密钥签名，发布单个包含原文与签名的 `catalog.signed.json`。发布过的序号不可覆盖。撤回版本需要在更高序号的目录中移除对应条目。
+
+## 信任范围
+
+客户端内置公钥和安装逻辑。目录仅含展示信息、已支持的适配器和版本摘要，不能提供命令、自定义下载地址或安装脚本。新安装方式需要先在 [StarSSH](https://github.com/qiweiff/star-ssh) 实现。发布仅向用户提供可选版本，用户自行确认服务器变更。
+
+此仓库不分发第三方二进制。应用许可和使用条件请参阅各自上游项目。请勿在 PR 或问题报告中上传真实连接、配置文件、口令和私钥。
