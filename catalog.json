@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 1,
+  "revision": 2,
   "apps": [
     {
       "id": "nginx",
@@ -12,7 +12,7 @@
       "id": "xray",
       "adapter": "xray-core",
       "name": "Xray-core",
-      "description": "安装原生网络服务，导入 JSON 配置后可校验、启动和查看日志。",
+      "description": "管理网络服务、校验 JSON 配置和查看日志。StarSSH 0.2.16 起支持可视化管理入站、用户和路由。",
       "releases": [
         {
           "version": "26.12.22",
