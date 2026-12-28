@@ -3,29 +3,68 @@ import hashlib
 import io
 import json
 import pathlib
+import re
 import sys
 import urllib.request
 import zipfile
 
 limit = 64 * 1024 * 1024
 doc = json.loads(pathlib.Path('catalog.json').read_bytes())
+
+
+def version_of(item):
+    version = item['version']
+    if not re.fullmatch(r'(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}', version):
+        raise ValueError('Invalid version')
+    return version
+
+
+def checked_package(url, relative, digest):
+    if sys.argv[1:]:
+        with (pathlib.Path(sys.argv[1]) / relative).open("rb") as file:
+            data = file.read(limit+1)
+    else:
+        with urllib.request.urlopen(url, timeout=60) as response:
+            data = response.read(limit+1)
+    if len(data) > limit or hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError(f"Unexpected SHA-256 or length for {url}")
+    return data
+
+
+def check_elf(header, machine, url):
+    if (len(header) < 64 or header[:6] != b'\x7fELF\x02\x01'
+            or int.from_bytes(header[16:18], 'little') not in (2, 3)
+            or int.from_bytes(header[18:20], 'little') != machine
+            or not int.from_bytes(header[24:32], 'little')):
+        raise ValueError(f"Unexpected ELF for {url}")
+
+
+for app in doc['apps'][2:]:
+    if app['adapter'] != 'linux-binary' or not re.fullmatch(r'tool-[a-z0-9][a-z0-9-]{0,39}', app['id']):
+        raise ValueError("Unexpected adapter")
+    repo = app['repository']
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}/[A-Za-z0-9][A-Za-z0-9_-]{0,63}', repo):
+        raise ValueError("Invalid repository")
+    for item in app['releases']:
+        version = version_of(item)
+        for arch, machine in [('amd64', 62), ('arm64', 183)]:
+            name = f"{repo.split('/')[1]}-linux-{arch}"
+            url = f"https://github.com/{repo}/releases/download/v{version}/{name}"
+            data = checked_package(url, pathlib.Path(app['id']) / version / name, item[arch])
+            check_elf(data[:64], machine, url)
+            print(app['id'], version, arch, 'OK')
+
 for item in doc['apps'][1]['releases']:
+    version = version_of(item)
     for arch, suffix, machine in [('amd64', '64', 62), ('arm64', 'arm64-v8a', 183)]:
         name = f"Xray-linux-{suffix}.zip"
-        url = f"https://github.com/XTLS/Xray-core/releases/download/v{item['version']}/{name}"
-        if sys.argv[1:]:
-            data = (pathlib.Path(sys.argv[1]) / item['version'] / name).read_bytes()
-        else:
-            with urllib.request.urlopen(url, timeout=60) as response:
-                data = response.read(limit+1)
-        if len(data) > limit or hashlib.sha256(data).hexdigest() != item[arch]:
-            raise ValueError(f"Unexpected SHA-256 or length for {url}")
+        url = f"https://github.com/XTLS/Xray-core/releases/download/v{version}/{name}"
+        data = checked_package(url, pathlib.Path(version) / name, item[arch])
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             for member in ['xray', 'geoip.dat', 'geosite.dat']:
                 if archive.namelist().count(member) != 1 or not (0 < archive.getinfo(member).file_size <= limit):
                     raise ValueError(f"Missing or oversized {member}")
             with archive.open('xray') as binary:
-                header = binary.read(20)
-                if header[:6] != b'\x7fELF\x02\x01' or int.from_bytes(header[18:20], 'little') != machine:
-                    raise ValueError(f"Unexpected ELF for {url}")
-        print(item['version'], arch, 'OK')
+                header = binary.read(64)
+                check_elf(header, machine, url)
+        print(version, arch, 'OK')

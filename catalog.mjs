@@ -18,14 +18,24 @@ export function validate(catalog) {
   keys(catalog, ['schema','revision','apps']);
   assert.equal(catalog.schema, 1);
   assert(Number.isSafeInteger(catalog.revision) && catalog.revision > 0);
-  assert.deepEqual(catalog.apps.map(a => [a.id, a.adapter]), [['nginx','site-certs'],['xray','xray-core']]);
-  for (const app of catalog.apps) {
-    keys(app, ['id','adapter','name','description', ...(app.id === 'xray' ? ['releases'] : [])]);
+  assert(Array.isArray(catalog.apps) && catalog.apps.length <= 32);
+  assert.deepEqual(catalog.apps.slice(0,2).map(a => [a.id, a.adapter]), [['nginx','site-certs'],['xray','xray-core']]);
+  assert.equal(new Set(catalog.apps.map(a=>a.id)).size, catalog.apps.length);
+  for (const [i, app] of catalog.apps.entries()) {
+    const tool = i >= 2;
+    keys(app, ['id','adapter','name','description', ...(i ? ['releases'] : []), ...(tool ? ['repository'] : [])]);
+    if (tool) {
+      assert.equal(app.adapter, 'linux-binary');
+      assert(typeof app.id === 'string' && /^tool-[a-z0-9][a-z0-9-]{0,39}$/.test(app.id));
+      assert(typeof app.repository === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(app.repository));
+    }
+    if (i) validateReleases(app.releases);
     for (const s of [app.name,app.description]) {
       assert(typeof s === 'string' && s.trim().length > 0 && s.length <= 140 && !/\p{C}/u.test(s));
     }
   }
-  const releases = catalog.apps[1].releases;
+}
+function validateReleases(releases) {
   assert(Array.isArray(releases) && releases.length > 0 && releases.length <= 6);
   let previous = Infinity;
   for (const r of releases) {
