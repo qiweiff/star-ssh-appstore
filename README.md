@@ -7,6 +7,7 @@
 | Nginx | 打开已有的「证书/网站」管理界面，继续使用离线内置版、官方源和 StarSSH 独立版。 |
 | [Xray-core](https://github.com/XTLS/Xray-core) | 在 Linux amd64 或 arm64 上安装原生版本，配置并校验后手动启动。 |
 | [frp](https://github.com/fatedier/frp) | 一次安装 frps 和 frpc，按需独立配置和启动。支持手动填写连接及管理 TCP、UDP、HTTP 和 HTTPS 隧道。需要支持 frp 的 StarSSH 客户端。 |
+| [Docker](https://docs.docker.com/engine/install/) | 通过服务器上的 Docker 官方 APT 源安装 Engine、Compose 和 Buildx。已有环境直接进入 Docker 工作区。目录仅提供入口，不下发安装命令或软件源。 |
 
 [查看目录](catalog.json) · [下载签名目录](https://github.com/qiweiff/star-ssh-appstore/releases/latest/download/catalog.signed.json) · [检查记录](https://github.com/qiweiff/star-ssh-appstore/actions)
 
