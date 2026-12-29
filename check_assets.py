@@ -5,6 +5,7 @@ import json
 import pathlib
 import re
 import sys
+import tarfile
 import urllib.request
 import zipfile
 
@@ -39,7 +40,49 @@ def check_elf(header, machine, url):
         raise ValueError(f"Unexpected ELF for {url}")
 
 
-for app in doc['apps'][2:]:
+def check_frp(data, prefix, machine, url):
+    found = set()
+    with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as archive:
+        for member in archive:
+            if member.offset_data + member.size > 3 * limit or len(archive.members) > 32:
+                raise ValueError('Oversized frp archive')
+            if member.isdir() and member.name == prefix:
+                continue
+            name = member.name.removeprefix(prefix + '/')
+            if (name not in {'frpc', 'frps', 'frpc.toml', 'frps.toml', 'LICENSE'}
+                    or name in found or member.name != prefix + '/' + name
+                    or not member.isreg() or not 0 < member.size <= limit):
+                raise ValueError('Unexpected frp archive entry')
+            found.add(name)
+            if name in ('frps', 'frpc'):
+                with archive.extractfile(member) as binary:
+                    check_elf(binary.read(64), machine, url)
+    if not {'frps', 'frpc'} <= found:
+        raise ValueError('Missing frp binary')
+
+
+apps = {app['id']: app for app in doc['apps']}
+if len(apps) != len(doc['apps']):
+    raise ValueError("Duplicate application ID")
+builtins = {'nginx': 'site-certs', 'xray': 'xray-core', 'frp': 'frp'}
+for app_id, adapter in builtins.items():
+    if apps[app_id]['adapter'] != adapter:
+        raise ValueError("Unexpected adapter for " + app_id)
+
+for item in apps['frp']['releases']:
+    version = version_of(item)
+    for arch, machine in [('amd64', 62), ('arm64', 183)]:
+        prefix = f"frp_{version}_linux_{arch}"
+        name = prefix + '.tar.gz'
+        url = f"https://github.com/fatedier/frp/releases/download/v{version}/{name}"
+        data = checked_package(url, pathlib.Path('frp') / version / name, item[arch])
+        check_frp(data, prefix, machine, url)
+        print('frp', version, arch, 'OK')
+
+
+for app_id, app in apps.items():
+    if app_id in builtins:
+        continue
     if app['adapter'] != 'linux-binary' or not re.fullmatch(r'tool-[a-z0-9][a-z0-9-]{0,39}', app['id']):
         raise ValueError("Unexpected adapter")
     repo = app['repository']
@@ -54,7 +97,7 @@ for app in doc['apps'][2:]:
             check_elf(data[:64], machine, url)
             print(app['id'], version, arch, 'OK')
 
-for item in doc['apps'][1]['releases']:
+for item in apps['xray']['releases']:
     version = version_of(item)
     for arch, suffix, machine in [('amd64', '64', 62), ('arm64', 'arm64-v8a', 183)]:
         name = f"Xray-linux-{suffix}.zip"
