@@ -64,7 +64,7 @@ def check_frp(data, prefix, machine, url):
 apps = {app['id']: app for app in doc['apps']}
 if len(apps) != len(doc['apps']):
     raise ValueError("Duplicate application ID")
-builtins = {'nginx': 'site-certs', 'xray': 'xray-core', 'frp': 'frp'}
+builtins = {'nginx': 'site-certs', 'xray': 'xray-core', 'frp': 'frp', 'docker': 'docker-engine'}
 for app_id, adapter in builtins.items():
     if apps[app_id]['adapter'] != adapter:
         raise ValueError("Unexpected adapter for " + app_id)

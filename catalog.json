@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 3,
+  "revision": 4,
   "apps": [
     {
       "id": "nginx",
@@ -38,6 +38,12 @@
           "arm64": "c90ec4f6d315ec016f238b30057bf1040346b3d6105ac1e09e4ac350a9cd2efa"
         }
       ]
+    },
+    {
+      "id": "docker",
+      "adapter": "docker-engine",
+      "name": "Docker",
+      "description": "安装 Docker Engine、Compose 和 Buildx，在「Docker」工作区管理容器、镜像与编排。"
     }
   ]
 }

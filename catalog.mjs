@@ -17,6 +17,7 @@ function keys(data, fields) {
 // A release can change display order without changing adapter privileges.
 const builtins = new Map([
   ['nginx', {adapter:'site-certs'}],
+  ['docker', {adapter:'docker-engine'}],
   ['xray', {adapter:'xray-core', repo:'XTLS/Xray-core',
     filename: (_,arch) => arch === 'amd64' ? 'Xray-linux-64.zip' : 'Xray-linux-arm64-v8a.zip'}],
   ['frp', {adapter:'frp', repo:'fatedier/frp',
@@ -28,7 +29,7 @@ export function validate(catalog) {
   assert.equal(catalog.schema, 1);
   assert(Number.isSafeInteger(catalog.revision) && catalog.revision > 0);
   assert(Array.isArray(catalog.apps) && catalog.apps.length <= 32);
-  assert(catalog.revision >= 3, 'frp requires revision 3 or later');
+  assert(catalog.revision >= 4, 'Docker requires revision 4 or later');
   const ids = new Set(catalog.apps.map(a => a.id));
   assert.equal(ids.size, catalog.apps.length);
   for (const id of builtins.keys()) assert(ids.has(id), 'Missing built-in app ' + id);
