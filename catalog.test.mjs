@@ -4,13 +4,25 @@ import { readFileSync } from 'node:fs';
 import { validate } from './catalog.mjs';
 
 const source = JSON.parse(readFileSync(new URL('./catalog.json', import.meta.url)));
+const builtinApps = d => d.apps.filter(app => app.adapter !== 'linux-binary');
+const get = (d, id) => d.apps.find(app => app.id === id);
+
+test('display order never changes the adapter or its download rules', () => {
+  const doc = structuredClone(source);
+  doc.apps.reverse();
+  validate(doc);
+  get(doc, 'nginx').releases = get(doc, 'xray').releases;
+  assert.throws(() => validate(doc));
+});
+
 test('tools use a signed declaration, never a command, service or URL', () => {
   const doc = structuredClone(source);
-  doc.apps = doc.apps.slice(0, 2);
+  doc.apps = builtinApps(doc);
   const tool = { id:'tool-example', adapter:'linux-binary', name:'Example', description:'Test fixture',
-    repository:'example/Example', releases:structuredClone(doc.apps[1].releases) };
-  doc.apps.push(tool);
+    repository:'example/Example', releases:structuredClone(get(doc, 'xray').releases) };
+  doc.apps.unshift(tool);
   validate(doc);
+  doc.apps.push(doc.apps.shift());
   for (const patch of [{id:'xray'},{id:'tool-..'},{repository:'example/../private'},{repository:'a/b?cmd'},
     {url:'https://example.org'}, {command:'postinstall'}, {adapter:'shell'},{releases:[]}]) {
     doc.apps[doc.apps.length-1] = {...tool,...patch};
@@ -19,21 +31,27 @@ test('tools use a signed declaration, never a command, service or URL', () => {
   doc.apps.pop();
   doc.apps.push(tool,tool);
   assert.throws(() => validate(doc));
-  doc.apps.length = 2;
-  for (let i = 0; i < 30; ++i) doc.apps.push({ ...tool, id: 'tool-' + i });
+  doc.apps = builtinApps(doc);
+  for (let i = doc.apps.length; i < 32; ++i) doc.apps.push({ ...tool, id: 'tool-' + i });
   validate(doc);
   doc.apps.push(tool);
   assert.throws(() => validate(doc));
 });
 for (const [name, mutate] of Object.entries({
-  'no commands': d => d.apps[1].command = 'unexpected',
-  'no alternate download hosts': d => d.apps[1].releases[0].url = 'https://example.org',
-  'fixed adapter': d => d.apps[1].adapter = 'shell',
+  'no commands': d => get(d, 'xray').command = 'unexpected',
+  'no alternate download hosts': d => get(d, 'xray').releases[0].url = 'https://example.org',
+  'requires frp': d => d.apps = d.apps.filter(app => app.id !== 'frp'),
+  'no custom frp repo': d => get(d, 'frp').repository = 'test/frp',
+  'no alternate frp adapter': d => get(d, 'frp').adapter = 'linux-binary',
+  'no alternate frp URL': d => get(d, 'frp').releases[0].url = 'https://example.org',
+  'fixed adapter': d => get(d, 'xray').adapter = 'shell',
+  'no earlier revision with frp': d => d.revision = 2,
+  'requires xray': d => d.apps = d.apps.filter(app => app.id !== 'xray'),
   'known schema': d => d.schema++,
   'positive revision': d => d.revision = 0,
-  'digest required': d => delete d.apps[1].releases[0].arm64,
-  'duplicate version': d => d.apps[1].releases.unshift(d.apps[1].releases[0]),
-  'version cannot contain a path': d => d.apps[1].releases[0].version = '../a',
+  'digest required': d => delete get(d, 'xray').releases[0].arm64,
+  'duplicate version': d => get(d, 'xray').releases.unshift(get(d, 'xray').releases[0]),
+  'version cannot contain a path': d => get(d, 'xray').releases[0].version = '../a',
 })) {
   test(name, () => {
     const d = structuredClone(source);

@@ -6,19 +6,20 @@
 | --- | --- |
 | Nginx | 打开已有的「证书/网站」管理界面，继续使用离线内置版、官方源和 StarSSH 独立版。 |
 | [Xray-core](https://github.com/XTLS/Xray-core) | 在 Linux amd64 或 arm64 上安装原生版本，配置并校验后手动启动。 |
+| [frp](https://github.com/fatedier/frp) | 一次安装 frps 和 frpc，按需独立配置和启动。支持手动填写连接及管理 TCP、UDP、HTTP 和 HTTPS 隧道。需要支持 frp 的 StarSSH 客户端。 |
 
 [查看目录](catalog.json) · [下载签名目录](https://github.com/qiweiff/star-ssh-appstore/releases/latest/download/catalog.signed.json) · [检查记录](https://github.com/qiweiff/star-ssh-appstore/actions)
 
 ## 更新应用版本
 
 1. 从 main 创建短期分支。使用 Node.js 22 运行 `node catalog.mjs --upstream`，上游稳定版变化时会输出候选版本并以非零状态退出。每天的定时检查也会报告差异。
-2. 核对 [上游正式发布记录](https://github.com/XTLS/Xray-core/releases) 和两个架构的 SHA-256。在 `catalog.json` 中将新版本放在首位，最多保留六个版本。任何目录改动都要增加 `revision`。
-3. 运行 `node --test catalog.test.mjs` 和 `python3 check_assets.py`。后者下载并校验 ZIP、必需文件及 ELF 架构，不执行下载的程序。
+2. 核对 [Xray-core](https://github.com/XTLS/Xray-core/releases) 或 [frp](https://github.com/fatedier/frp/releases) 的正式发布记录和两个架构的 SHA-256。在 `catalog.json` 中将新版本放在首位，最多保留六个版本。任何目录改动都要增加 `revision`。
+3. 运行 `node --test catalog.test.mjs` 和 `python3 check_assets.py`。后者下载并校验 ZIP 或 tar.gz、必需文件及 ELF 架构，不执行下载的程序。
 4. 发起 PR。检查通过并合并到 main 后，Actions 用专用 Ed25519 密钥签名，发布单个包含原文与签名的 `catalog.signed.json`。发布过的序号不可覆盖。撤回版本需要在更高序号的目录中移除对应条目。
 
 ## 新增单文件 Linux 工具
 
-使用支持 `linux-binary` 的 StarSSH，维护者只需在 `catalog.json` 的 `apps` 数组末尾追加条目，递增 `revision` 并完成上面的检查。保留前两个内置应用的位置和已发布工具的 ID。旧客户端会拒绝包含新适配器的目录，继续使用之前缓存的已验证目录或内置目录。应先发布支持新适配器的客户端，再新增第一款工具。
+使用支持 `linux-binary` 的 StarSSH，维护者只需在 `catalog.json` 的 `apps` 数组中添加条目，递增 `revision` 并完成上面的检查。数组顺序只影响展示，应用按唯一 ID 匹配适配器。请保留所有已发布的应用 ID 和内置应用的适配器。旧客户端会拒绝包含新适配器的目录，继续使用之前缓存的已验证目录或内置目录。应先发布支持新适配器的客户端，再新增第一款工具。
 
 | 字段 | 约束 |
 | --- | --- |

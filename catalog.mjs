@@ -14,22 +14,36 @@ function keys(data, fields) {
   assert.deepEqual(Object.keys(data).sort(), fields.sort(), 'Unexpected catalog fields');
 }
 
+// A release can change display order without changing adapter privileges.
+const builtins = new Map([
+  ['nginx', {adapter:'site-certs'}],
+  ['xray', {adapter:'xray-core', repo:'XTLS/Xray-core',
+    filename: (_,arch) => arch === 'amd64' ? 'Xray-linux-64.zip' : 'Xray-linux-arm64-v8a.zip'}],
+  ['frp', {adapter:'frp', repo:'fatedier/frp',
+    filename: (version,arch) => `frp_${version}_linux_${arch}.tar.gz`}],
+]);
+
 export function validate(catalog) {
   keys(catalog, ['schema','revision','apps']);
   assert.equal(catalog.schema, 1);
   assert(Number.isSafeInteger(catalog.revision) && catalog.revision > 0);
   assert(Array.isArray(catalog.apps) && catalog.apps.length <= 32);
-  assert.deepEqual(catalog.apps.slice(0,2).map(a => [a.id, a.adapter]), [['nginx','site-certs'],['xray','xray-core']]);
-  assert.equal(new Set(catalog.apps.map(a=>a.id)).size, catalog.apps.length);
-  for (const [i, app] of catalog.apps.entries()) {
-    const tool = i >= 2;
-    keys(app, ['id','adapter','name','description', ...(i ? ['releases'] : []), ...(tool ? ['repository'] : [])]);
+  assert(catalog.revision >= 3, 'frp requires revision 3 or later');
+  const ids = new Set(catalog.apps.map(a => a.id));
+  assert.equal(ids.size, catalog.apps.length);
+  for (const id of builtins.keys()) assert(ids.has(id), 'Missing built-in app ' + id);
+  for (const app of catalog.apps) {
+    const builtin = builtins.get(app.id);
+    const tool = !builtin;
+    const downloads = tool || !!builtin.repo;
+    keys(app, ['id','adapter','name','description', ...(downloads ? ['releases'] : []), ...(tool ? ['repository'] : [])]);
+    if (builtin) assert.equal(app.adapter, builtin.adapter);
     if (tool) {
       assert.equal(app.adapter, 'linux-binary');
       assert(typeof app.id === 'string' && /^tool-[a-z0-9][a-z0-9-]{0,39}$/.test(app.id));
       assert(typeof app.repository === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(app.repository));
     }
-    if (i) validateReleases(app.releases);
+    if (downloads) validateReleases(app.releases);
     for (const s of [app.name,app.description]) {
       assert(typeof s === 'string' && s.trim().length > 0 && s.length <= 140 && !/\p{C}/u.test(s));
     }
@@ -57,7 +71,14 @@ if (values.publish) {
     payload: raw.toString('base64'), signature: signature.toString('base64'),
   }) + '\n', {flag:'wx'});
 } else if (values.upstream) {
-  const response = await fetch('https://api.github.com/repos/XTLS/Xray-core/releases/latest', {
+  await Promise.all(doc.apps.map(app => {
+    const builtin = builtins.get(app.id);
+    if (builtin?.repo) return checkLatest(app, builtin.repo, builtin.filename);
+  }));
+}
+
+async function checkLatest(app, repo, filename) {
+  const response = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
     headers: process.env.GH_TOKEN ? {Authorization: 'Bearer ' + process.env.GH_TOKEN} : {},
     signal: AbortSignal.timeout(20000),
   });
@@ -65,9 +86,13 @@ if (values.publish) {
   const release = await response.json();
   assert(!release.draft && !release.prerelease && /^v\d+\.\d+\.\d+$/.test(release.tag_name));
   const version = release.tag_name.slice(1);
-  if (version !== doc.apps[1].releases[0].version) {
-    const digest = name => release.assets.find(a => a.name === name)?.digest?.split(':')[1];
-    console.log(JSON.stringify({version,amd64:digest('Xray-linux-64.zip'),arm64:digest('Xray-linux-arm64-v8a.zip')},null,2));
-    throw new Error('Upstream changed. Review the release before updating catalog.json.');
+  const digest = arch => release.assets.find(a => a.name === filename(version, arch))?.digest?.split(':')[1];
+  const candidate = {version,amd64:digest('amd64'),arm64:digest('arm64')};
+  if (version !== app.releases[0].version) {
+    console.log(repo, JSON.stringify(candidate,null,2));
+    process.exitCode = 1;
+    console.error('Upstream changed. Review the release before updating catalog.json.');
+  } else {
+    assert.deepEqual(candidate, app.releases[0], repo + ' asset digest changed');
   }
 }
