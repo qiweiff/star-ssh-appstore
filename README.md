@@ -9,6 +9,9 @@
 | [frp](https://github.com/fatedier/frp) | 一次安装 frps 和 frpc，按需独立配置和启动。支持手动填写连接及管理 TCP、UDP、HTTP 和 HTTPS 隧道。需要支持 frp 的 StarSSH 客户端。 |
 | [Docker](https://docs.docker.com/engine/install/) | 通过服务器上的 Docker 官方 APT 源安装 Engine、Compose 和 Buildx。已有环境直接进入 Docker 工作区。目录仅提供入口，不下发安装命令或软件源。 |
 | [StarSSH Sync](https://github.com/qiweiff/star-ssh/tree/main/backend) | 在一台可信服务器上自建配置同步服务。通过 Docker Compose 运行，默认只监听服务器本机。开放注册，请先限制访问来源。 |
+| [Redis](https://redis.io/) | 管理内存上限、RDB 快照、密码和 SSH 隧道。 |
+| [MySQL](https://www.mysql.com/) | 创建数据库、授权应用账号、备份和恢复到新库。 |
+| [PostgreSQL](https://www.postgresql.org/) | 创建数据库、管理登录角色、备份和恢复到新库。 |
 
 [查看目录](catalog.json) · [下载签名目录](https://github.com/qiweiff/star-ssh-appstore/releases/latest/download/catalog.signed.json) · [检查记录](https://github.com/qiweiff/star-ssh-appstore/actions)
 
@@ -26,9 +29,12 @@
 | 字段 | 用途 |
 | --- | --- |
 | `image`、`tag`、`digest` | 镜像地址采用 `ghcr.io/组织/镜像` 或 `docker.io/组织/镜像`。填写固定版本和多架构镜像索引的 `sha256:…` 摘要。安装按摘要拉取。 |
-| `port`、`dataPath` | 容器 HTTP 端口与容器内数据目录。宿主机的监听设置由用户选择，目录不指定。 |
+| `port`、`dataPath` | 容器服务端口与容器内数据目录。宿主机的监听设置由用户选择，目录不指定。 |
 | `environment` | 固定、公开的字符串键值对，无参数时填写 `{}`。不得包含密码、令牌或其他凭据。 |
-| `healthPath` | 在容器内使用 `wget` 访问的 HTTP 路径，例如 `/health`。 |
+| `healthPath` | HTTP 服务专用。在容器内使用 `wget` 访问的路径，例如 `/health`。 |
+| `database` | 第 6 版起可选 `redis`、`mysql` 或 `postgres`，与 `healthPath` 互斥。数据库必须使用固定的 `compose-<引擎>` ID 和空的 `environment`。 |
+
+数据库的镜像仓库、版本系列、端口和数据目录须匹配 [StarSSH 内置清单](https://github.com/qiweiff/star-ssh/blob/main/helper/store-databases.json)。安装时服务器生成密码，客户端内置健康检查、配置和备份操作。增加新引擎或切换大版本前，先在客户端实现和验证相应的数据迁移方案。
 
 通用安装和管理界面支持仅本机（默认）、所有 IPv4 网卡、指定 IPv4 或 IPv6 地址、不映射端口四种方式。切换方式或修改宿主机端口不改变容器内部端口、健康检查和数据卷。
 
