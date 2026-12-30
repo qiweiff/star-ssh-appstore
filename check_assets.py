@@ -83,6 +83,9 @@ for item in apps['frp']['releases']:
 for app_id, app in apps.items():
     if app_id in builtins:
         continue
+    # Compose images are pinned to an OCI index, not a GitHub binary.
+    if app['adapter'] == 'docker-compose' and re.fullmatch(r'compose-[a-z0-9][a-z0-9-]{0,39}', app_id):
+        continue
     if app['adapter'] != 'linux-binary' or not re.fullmatch(r'tool-[a-z0-9][a-z0-9-]{0,39}', app['id']):
         raise ValueError("Unexpected adapter")
     repo = app['repository']

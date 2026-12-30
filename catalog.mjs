@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createPublicKey, sign, verify } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -6,7 +7,7 @@ import { parseArgs } from 'node:util';
 const pub = createPublicKey({ format: 'jwk', key: {
   kty: 'OKP', crv: 'Ed25519', x: 'agGVXI8EXsh57h05z_1mrEnZBY18iwIpocw9k5XThqM',
 }});
-const { values } = parseArgs({ options: { publish: {type:'boolean'}, upstream: {type:'boolean'} } });
+const { values } = parseArgs({ options: { publish: {type:'boolean'}, upstream: {type:'boolean'}, images: {type:'boolean'} } });
 const raw = readFileSync(new URL('./catalog.json', import.meta.url));
 const doc = JSON.parse(raw);
 
@@ -29,15 +30,18 @@ export function validate(catalog) {
   assert.equal(catalog.schema, 1);
   assert(Number.isSafeInteger(catalog.revision) && catalog.revision > 0);
   assert(Array.isArray(catalog.apps) && catalog.apps.length <= 32);
-  assert(catalog.revision >= 4, 'Docker requires revision 4 or later');
+  assert(catalog.revision >= 5, 'Compose requires revision 5 or later');
+  assert(catalog.apps.some(a => a.id === 'compose-star-ssh-sync'), 'Missing StarSSH Sync');
   const ids = new Set(catalog.apps.map(a => a.id));
   assert.equal(ids.size, catalog.apps.length);
   for (const id of builtins.keys()) assert(ids.has(id), 'Missing built-in app ' + id);
   for (const app of catalog.apps) {
     const builtin = builtins.get(app.id);
-    const tool = !builtin;
-    const downloads = tool || !!builtin.repo;
-    keys(app, ['id','adapter','name','description', ...(downloads ? ['releases'] : []), ...(tool ? ['repository'] : [])]);
+    const compose = app.adapter === 'docker-compose';
+    const tool = !builtin && !compose;
+    const downloads = tool || !!builtin?.repo;
+    keys(app, ['id','adapter','name','description', ...(downloads ? ['releases'] : []), ...(tool ? ['repository'] : []), ...(compose ? ['compose'] : [])]);
+    if (compose) validateCompose(app.id, app.compose);
     if (builtin) assert.equal(app.adapter, builtin.adapter);
     if (tool) {
       assert.equal(app.adapter, 'linux-binary');
@@ -50,6 +54,30 @@ export function validate(catalog) {
     }
   }
 }
+function validateCompose(id, c) {
+  assert(typeof id === 'string' && /^compose-[a-z0-9][a-z0-9-]{0,39}$/.test(id));
+  keys(c, ['image','tag','digest','port','dataPath','environment','healthPath']);
+  for (const s of [c.image,c.tag,c.digest,c.dataPath,c.healthPath]) assert(typeof s === 'string' && s.length <= 150);
+  assert(/^(ghcr\.io|docker\.io)\/[a-z0-9][a-z0-9_-]*\/[a-z0-9][a-z0-9_.-]*$/.test(c.image));
+  assert(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/.test(c.tag) && c.tag !== 'latest');
+  assert(/^sha256:[0-9a-f]{64}$/.test(c.digest));
+  assert(Number.isInteger(c.port) && c.port > 0 && c.port <= 65535);
+  for (const path of [c.dataPath,c.healthPath]) assert(/^(\/[a-zA-Z0-9_-]+)+$/.test(path));
+  assert(c.environment && typeof c.environment === 'object' && !Array.isArray(c.environment));
+  assert(Object.keys(c.environment).length <= 32);
+  for (const [key,value] of Object.entries(c.environment)) {
+    assert(/^[A-Z][A-Z0-9_]{0,63}$/.test(key));
+    assert(typeof value === 'string' && /^[A-Za-z0-9_./:@,+ -]{1,200}$/.test(value));
+  }
+  if (id === 'compose-star-ssh-sync') {
+    assert.equal(c.image,'ghcr.io/qiweiff/star-ssh-sync');
+    assert.equal(c.port,14403);
+    assert.equal(c.dataPath,'/app/data');
+    assert.equal(c.healthPath,'/health');
+    assert.deepEqual(c.environment, { STAR_SSH_SYNC_ADDR:':14403', STAR_SSH_SYNC_DATA_DIR:'/app/data' });
+  }
+}
+
 function validateReleases(releases) {
   assert(Array.isArray(releases) && releases.length > 0 && releases.length <= 6);
   let previous = Infinity;
@@ -65,6 +93,18 @@ function validateReleases(releases) {
 }
 validate(doc);
 assert(raw.length <= 32768);
+if (values.images) {
+  for (const {compose: c} of doc.apps) {
+    if (!c) continue;
+    const ref = c.image + ':' + c.tag;
+    const index = JSON.parse(execFileSync('docker', ['buildx','imagetools','inspect',ref,'--format','{{json .Manifest}}'], {timeout:90000}));
+    assert.equal(index.digest, c.digest, ref + ' digest changed');
+    for (const arch of ['amd64','arm64']) {
+      assert(index.manifests.some(m => m.platform?.os === 'linux' && m.platform.architecture === arch), ref + ' missing ' + arch);
+    }
+    console.log(ref, c.digest, 'linux/amd64 + linux/arm64 OK');
+  }
+}
 if (values.publish) {
   const signature = sign(null, raw, process.env.CATALOG_SIGNING_KEY);
   assert(verify(null,raw,pub,signature), 'Unexpected signing key');

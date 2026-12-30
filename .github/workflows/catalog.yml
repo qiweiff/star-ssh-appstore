@@ -35,6 +35,7 @@ jobs:
             test "$(jq -er '.revision' catalog.json)" -gt "$old"
           fi
       - run: python3 check_assets.py
+      - run: node catalog.mjs --images
       - name: Check upstream and report a candidate for review
         if: github.event_name == 'schedule'
         env:
