@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 4,
+  "revision": 5,
   "apps": [
     {
       "id": "nginx",
@@ -44,6 +44,24 @@
       "adapter": "docker-engine",
       "name": "Docker",
       "description": "安装 Docker Engine、Compose 和 Buildx，在「Docker」工作区管理容器、镜像与编排。"
+    },
+    {
+      "id": "compose-star-ssh-sync",
+      "adapter": "docker-compose",
+      "name": "StarSSH Sync",
+      "description": "在自己的服务器上同步连接、指纹、MCP 连接 ID 和脚本。多台设备共用一个同步服务。",
+      "compose": {
+        "image": "ghcr.io/qiweiff/star-ssh-sync",
+        "tag": "v0.2.22",
+        "digest": "sha256:7b822225b25604b120b11eb85728a6bc1e913cabd567899d5678162d9c24b876",
+        "port": 14403,
+        "dataPath": "/app/data",
+        "environment": {
+          "STAR_SSH_SYNC_ADDR": ":14403",
+          "STAR_SSH_SYNC_DATA_DIR": "/app/data"
+        },
+        "healthPath": "/health"
+      }
     }
   ]
 }

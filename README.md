@@ -8,6 +8,7 @@
 | [Xray-core](https://github.com/XTLS/Xray-core) | 在 Linux amd64 或 arm64 上安装原生版本，配置并校验后手动启动。 |
 | [frp](https://github.com/fatedier/frp) | 一次安装 frps 和 frpc，按需独立配置和启动。支持手动填写连接及管理 TCP、UDP、HTTP 和 HTTPS 隧道。需要支持 frp 的 StarSSH 客户端。 |
 | [Docker](https://docs.docker.com/engine/install/) | 通过服务器上的 Docker 官方 APT 源安装 Engine、Compose 和 Buildx。已有环境直接进入 Docker 工作区。目录仅提供入口，不下发安装命令或软件源。 |
+| [StarSSH Sync](https://github.com/qiweiff/star-ssh/tree/main/backend) | 在一台可信服务器上自建配置同步服务。通过 Docker Compose 运行，默认只监听服务器本机。开放注册，请先限制访问来源。 |
 
 [查看目录](catalog.json) · [下载签名目录](https://github.com/qiweiff/star-ssh-appstore/releases/latest/download/catalog.signed.json) · [检查记录](https://github.com/qiweiff/star-ssh-appstore/actions)
 
@@ -17,6 +18,21 @@
 2. 核对 [Xray-core](https://github.com/XTLS/Xray-core/releases) 或 [frp](https://github.com/fatedier/frp/releases) 的正式发布记录和两个架构的 SHA-256。在 `catalog.json` 中将新版本放在首位，最多保留六个版本。任何目录改动都要增加 `revision`。
 3. 运行 `node --test catalog.test.mjs` 和 `python3 check_assets.py`。后者下载并校验 ZIP 或 tar.gz、必需文件及 ELF 架构，不执行下载的程序。
 4. 发起 PR。检查通过并合并到 main 后，Actions 用专用 Ed25519 密钥签名，发布单个包含原文与签名的 `catalog.signed.json`。发布过的序号不可覆盖。撤回版本需要在更高序号的目录中移除对应条目。
+
+## 新增 Docker Compose 应用
+
+第 5 版目录开始支持一个 HTTP 容器、一个端口、一个持久数据卷。参考 [StarSSH Sync](catalog.json)，填写唯一的 `compose-` 前缀 ID、适配器 `docker-compose`、名称、描述和以下 `compose` 字段。旧客户端继续使用此前已验证的目录。
+
+| 字段 | 用途 |
+| --- | --- |
+| `image`、`tag`、`digest` | 镜像地址采用 `ghcr.io/组织/镜像` 或 `docker.io/组织/镜像`。填写固定版本和多架构镜像索引的 `sha256:…` 摘要。安装按摘要拉取。 |
+| `port`、`dataPath` | 容器 HTTP 端口与容器内数据目录。宿主机的监听设置由用户选择，目录不指定。 |
+| `environment` | 固定、公开的字符串键值对，无参数时填写 `{}`。不得包含密码、令牌或其他凭据。 |
+| `healthPath` | 在容器内使用 `wget` 访问的 HTTP 路径，例如 `/health`。 |
+
+通用安装和管理界面支持仅本机（默认）、所有 IPv4 网卡、指定 IPv4 或 IPv6 地址、不映射端口四种方式。切换方式或修改宿主机端口不改变容器内部端口、健康检查和数据卷。
+
+先在隔离环境验证镜像可以启动、通过健康检查、保留数据重装。递增 `revision` 并运行 `node --test catalog.test.mjs` 和 `node catalog.mjs --images`。后者通过 Docker Buildx 检查标签对应的摘要以及 Linux amd64、arm64 支持。请保留既有 ID、镜像来源和数据路径。发布目录不会自动升级现有容器。
 
 ## 新增单文件 Linux 工具
 
@@ -34,6 +50,6 @@
 
 ## 信任范围
 
-客户端内置公钥和安装逻辑。目录仅含展示信息、已支持的适配器和版本摘要，不能提供命令、自定义下载地址或安装脚本。新安装方式需要先在 [StarSSH](https://github.com/qiweiff/star-ssh) 实现。发布仅向用户提供可选版本，用户自行确认服务器变更。
+客户端内置公钥和安装逻辑。目录只允许已支持的适配器及对应字段，不能提供任意 Compose 文件、宿主机挂载、特权选项或安装脚本。新安装方式需要先在 [StarSSH](https://github.com/qiweiff/star-ssh) 实现。发布仅向用户提供可选版本，用户自行确认服务器变更。
 
 此仓库不分发第三方二进制。应用许可和使用条件请参阅各自上游项目。请勿在 PR 或问题报告中上传真实连接、配置文件、口令和私钥。

@@ -7,6 +7,22 @@ const source = JSON.parse(readFileSync(new URL('./catalog.json', import.meta.url
 const builtinApps = d => d.apps.filter(app => app.adapter !== 'linux-binary');
 const get = (d, id) => d.apps.find(app => app.id === id);
 
+test('a new Compose app needs no built-in registration', () => {
+  const d = structuredClone(source);
+  const extra = structuredClone(get(d,'compose-star-ssh-sync'));
+  extra.id = 'compose-demo';
+  extra.compose = { ...extra.compose, image:'docker.io/example/demo', port:8080, environment: {MODE:'demo'} };
+  d.apps.push(extra);
+  validate(d);
+  for (const patch of [{image:'localhost/demo'},{command:'sh'},{privileged:true},{volumes:['/:/host']},
+    {dataPath:'/../../etc'}, {port:65536}, {port:0}, {healthPath:'//host/path'}, {digest:'sha256:bad'},
+    {environment:{VAR:'$HOME'}}, {tag:'latest'}, {environment:['TEST']}]) {
+    const copy = structuredClone(d);
+    Object.assign(get(copy,extra.id).compose,patch);
+    assert.throws(() => validate(copy));
+  }
+});
+
 test('display order never changes the adapter or its download rules', () => {
   const doc = structuredClone(source);
   doc.apps.reverse();
@@ -39,6 +55,11 @@ test('tools use a signed declaration, never a command, service or URL', () => {
 });
 for (const [name, mutate] of Object.entries({
   'no commands': d => get(d, 'xray').command = 'unexpected',
+  'requires sync': d => d.apps = d.apps.filter(app => !app.compose),
+  'no earlier revision with Compose': d => d.revision = 4,
+  'protected sync repository': d => get(d,'compose-star-ssh-sync').compose.image = 'ghcr.io/other/sync',
+  'protected sync environment': d => get(d,'compose-star-ssh-sync').compose.environment.OTHER = 'value',
+  'no compose on a native app': d => get(d,'docker').compose = get(d,'compose-star-ssh-sync').compose,
   'no alternate download hosts': d => get(d, 'xray').releases[0].url = 'https://example.org',
   'requires frp': d => d.apps = d.apps.filter(app => app.id !== 'frp'),
   'requires Docker': d => d.apps = d.apps.filter(app => app.id !== 'docker'),
