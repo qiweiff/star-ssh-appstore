@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 5,
+  "revision": 6,
   "apps": [
     {
       "id": "nginx",
@@ -61,6 +61,51 @@
           "STAR_SSH_SYNC_DATA_DIR": "/app/data"
         },
         "healthPath": "/health"
+      }
+    },
+    {
+      "id": "compose-redis",
+      "adapter": "docker-compose",
+      "name": "Redis",
+      "description": "缓存与键值存储。管理密码、内存上限和 RDB 快照，通过 SSH 隧道在本机连接。",
+      "compose": {
+        "database": "redis",
+        "image": "docker.io/library/redis",
+        "tag": "7.4.12-alpine",
+        "digest": "sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+        "port": 6379,
+        "dataPath": "/data",
+        "environment": {}
+      }
+    },
+    {
+      "id": "compose-mysql",
+      "adapter": "docker-compose",
+      "name": "MySQL",
+      "description": "创建数据库、授权应用账号、备份和恢复数据，通过 SSH 隧道在本机连接。",
+      "compose": {
+        "database": "mysql",
+        "image": "docker.io/library/mysql",
+        "tag": "8.4.13.1",
+        "digest": "sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea",
+        "port": 3306,
+        "dataPath": "/var/lib/mysql",
+        "environment": {}
+      }
+    },
+    {
+      "id": "compose-postgres",
+      "adapter": "docker-compose",
+      "name": "PostgreSQL",
+      "description": "管理 PostgreSQL 数据库和登录角色，支持定时备份、恢复和本机 SSH 隧道。",
+      "compose": {
+        "database": "postgres",
+        "image": "docker.io/library/postgres",
+        "tag": "17.12-bookworm",
+        "digest": "sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8",
+        "port": 5432,
+        "dataPath": "/var/lib/postgresql/data",
+        "environment": {}
       }
     }
   ]

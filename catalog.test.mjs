@@ -23,6 +23,21 @@ test('a new Compose app needs no built-in registration', () => {
   }
 });
 
+test('database profiles bind the engine to a single image and data layout', () => {
+  for (const engine of ['redis','mysql','postgres']) {
+    const id = 'compose-' + engine;
+    for (const patch of [{database:'other'}, {image:'docker.io/example/db'}, {port:123}, {environment:{PASSWORD:'public'}},
+      {tag:'99.1'}, {dataPath:'/etc'}, {healthPath:'/health'}, {command:'sh'}]) {
+      const d = structuredClone(source);
+      Object.assign(get(d,id).compose, patch);
+      assert.throws(() => validate(d));
+    }
+  }
+  const d = structuredClone(source);
+  d.revision = 5;
+  assert.throws(() => validate(d));
+});
+
 test('display order never changes the adapter or its download rules', () => {
   const doc = structuredClone(source);
   doc.apps.reverse();

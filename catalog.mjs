@@ -25,14 +25,21 @@ const builtins = new Map([
     filename: (version,arch) => `frp_${version}_linux_${arch}.tar.gz`}],
 ]);
 
+const databases = new Map([
+  ['compose-redis', ['redis', 6379, '/data', /^7\.4\.\d+-alpine$/]],
+  ['compose-mysql', ['mysql', 3306, '/var/lib/mysql', /^8\.4\.\d+(\.\d+)?$/]],
+  ['compose-postgres', ['postgres', 5432, '/var/lib/postgresql/data', /^17\.\d+-bookworm$/]],
+]);
+
 export function validate(catalog) {
   keys(catalog, ['schema','revision','apps']);
   assert.equal(catalog.schema, 1);
   assert(Number.isSafeInteger(catalog.revision) && catalog.revision > 0);
   assert(Array.isArray(catalog.apps) && catalog.apps.length <= 32);
-  assert(catalog.revision >= 5, 'Compose requires revision 5 or later');
+  assert(catalog.revision >= 6, 'Databases require revision 6 or later');
   assert(catalog.apps.some(a => a.id === 'compose-star-ssh-sync'), 'Missing StarSSH Sync');
   const ids = new Set(catalog.apps.map(a => a.id));
+  for (const id of databases.keys()) assert(ids.has(id), 'Missing database ' + id);
   assert.equal(ids.size, catalog.apps.length);
   for (const id of builtins.keys()) assert(ids.has(id), 'Missing built-in app ' + id);
   for (const app of catalog.apps) {
@@ -56,13 +63,23 @@ export function validate(catalog) {
 }
 function validateCompose(id, c) {
   assert(typeof id === 'string' && /^compose-[a-z0-9][a-z0-9-]{0,39}$/.test(id));
-  keys(c, ['image','tag','digest','port','dataPath','environment','healthPath']);
-  for (const s of [c.image,c.tag,c.digest,c.dataPath,c.healthPath]) assert(typeof s === 'string' && s.length <= 150);
+  const profile = databases.get(id);
+  keys(c, ['image','tag','digest','port','dataPath','environment',profile ? 'database' : 'healthPath']);
+  for (const s of [c.image,c.tag,c.digest,c.dataPath,c.database ?? c.healthPath]) assert(typeof s === 'string' && s.length <= 150);
   assert(/^(ghcr\.io|docker\.io)\/[a-z0-9][a-z0-9_-]*\/[a-z0-9][a-z0-9_.-]*$/.test(c.image));
   assert(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/.test(c.tag) && c.tag !== 'latest');
   assert(/^sha256:[0-9a-f]{64}$/.test(c.digest));
   assert(Number.isInteger(c.port) && c.port > 0 && c.port <= 65535);
-  for (const path of [c.dataPath,c.healthPath]) assert(/^(\/[a-zA-Z0-9_-]+)+$/.test(path));
+  for (const path of profile ? [c.dataPath] : [c.dataPath,c.healthPath]) assert(/^(\/[a-zA-Z0-9_-]+)+$/.test(path));
+  if (profile) {
+    const [engine, port, dataPath, version] = profile;
+    assert.equal(c.database, engine);
+    assert.equal(c.image, 'docker.io/library/' + engine);
+    assert.equal(c.dataPath, dataPath);
+    assert.equal(c.port, port);
+    assert.match(c.tag, version);
+    assert.deepEqual(c.environment, {});
+  }
   assert(c.environment && typeof c.environment === 'object' && !Array.isArray(c.environment));
   assert(Object.keys(c.environment).length <= 32);
   for (const [key,value] of Object.entries(c.environment)) {
