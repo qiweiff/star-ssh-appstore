@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 7,
+  "revision": 8,
   "apps": [
     {
       "id": "nginx",
@@ -52,8 +52,8 @@
       "description": "在自己的服务器上同步连接、指纹、MCP 连接 ID 和脚本。多台设备共用一个同步服务。",
       "compose": {
         "image": "ghcr.io/qiweiff/star-ssh-sync",
-        "tag": "v0.2.33",
-        "digest": "sha256:7b81c89bf209519164f007ddd49626af8fda6c05c8bfc95f403acc4ddb46c5cb",
+        "tag": "v0.2.34",
+        "digest": "sha256:e6b82d497e26d85ec1e3a16c7fd5faff9f7759d2c798a3f04af4a04aa82798fb",
         "port": 14403,
         "dataPath": "/app/data",
         "environment": {
