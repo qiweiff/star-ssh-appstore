@@ -19,8 +19,20 @@
 
 1. 从 main 创建短期分支。使用 Node.js 22 运行 `node catalog.mjs --upstream`，上游稳定版变化时会输出候选版本并以非零状态退出。每天的定时检查也会报告差异。
 2. 核对 [Xray-core](https://github.com/XTLS/Xray-core/releases) 或 [frp](https://github.com/fatedier/frp/releases) 的正式发布记录和两个架构的 SHA-256。在 `catalog.json` 中将新版本放在首位，最多保留六个版本。任何目录改动都要增加 `revision`。
-3. 运行 `node --test catalog.test.mjs` 和 `python3 check_assets.py`。后者下载并校验 ZIP 或 tar.gz、必需文件及 ELF 架构，不执行下载的程序。
+3. 运行 `node --test` 和 `python3 check_assets.py`。后者下载并校验 ZIP 或 tar.gz、必需文件及 ELF 架构，不执行下载的程序。
 4. 发起 PR。检查通过并合并到 main 后，Actions 用专用 Ed25519 密钥签名，发布单个包含原文与签名的 `catalog.signed.json`。发布过的序号不可覆盖。撤回版本需要在更高序号的目录中移除对应条目。
+
+## 跟随 StarSSH 正式版更新 Sync
+
+[Follow StarSSH Sync releases](.github/workflows/sync-release.yml) 每小时检查一次，也可手动运行或由主仓正式发布后发送 `star-ssh-sync-released` 事件。通知只负责唤醒任务。工作流独立读取 [StarSSH 最新正式版](https://github.com/qiweiff/star-ssh/releases/latest)，忽略通知参数，拒绝预发布版、降级和同名版本更换摘要。
+
+目录维护者需在本仓库安装一个具有 **Pull requests 读写权限** 的 GitHub App，设置 Actions 变量 `SYNC_APP_CLIENT_ID` 和密钥 `SYNC_APP_PRIVATE_KEY`。App 仅创建草稿 PR，使 [PR 检查可正常触发](https://docs.github.com/en/actions/concepts/security/github_token)。本仓库的 `GITHUB_TOKEN` 负责工作分支、合并和调度已有的签名流程。不需要给主仓授予目录仓权限就可以定时跟进。若需要发布后立即通知，可在主仓另行配置对本仓库具有 Contents 写权限的 `STAR_SSH_APPSTORE_TOKEN`。
+
+1. 从 v0.2.34 起，每次正式发布都须提供 `sync-image.json`，包含 `image`、`tag`、多架构索引 `digest` 和提交 `revision`。检查 GitHub 记录的附件 SHA-256、版本标签指向的提交、GHCR 固定版本的索引，以及 Linux amd64 和 arm64 镜像的来源、版本与提交。仅 v0.2.33 可使用代码中已核对的摘要补足缺失的附件。
+2. 新版只改动 Sync 的 `tag`、`digest`，并将目录 `revision` 加一。工作流核验 App 身份、PR 提交、最新 main 和本次 `catalog-check`，再从可信 main 重新生成变更。两次生成结果一致才会将草稿转为可审查并合并。不会自动批准或合并其他人的 PR。
+3. 合并后触发 main 的 [Application catalog](.github/workflows/catalog.yml) 重新检查并签名发布。已安装服务保持原状。支持原地更新的 StarSSH 客户端会在用户确认后重建容器，复用数据卷和监听设置。镜像回滚无法撤销对数据卷的写入，更新前请做好备份。
+
+**人工检查和恢复**　准备 Node.js 22 和 Docker Buildx，运行 `node sync-release.mjs --check` 查看候选，`node sync-release.mjs --verify` 校验目录已固定的版本。未配置 App 时，可在新分支运行 `node sync-release.mjs --write` 生成相同变更，按正常流程检查和提交 PR。检查临时失败时可重跑 PR 检查后再次运行跟进任务。已关闭、已转为可审查或基线过期的 PR 需由维护者处理。若合并后发布中断且尚未生成标签和发布记录，后续检查会自动重新调度 Application catalog，也可在 main 手动运行。已有标签或草稿但缺少完整发布附件时，任务会报错，请人工核对，不要覆盖已发布的序号。
 
 ## 新增 Docker Compose 应用
 
@@ -38,7 +50,7 @@
 
 通用安装和管理界面支持仅本机（默认）、所有 IPv4 网卡、指定 IPv4 或 IPv6 地址、不映射端口四种方式。切换方式或修改宿主机端口不改变容器内部端口、健康检查和数据卷。
 
-先在隔离环境验证镜像可以启动、通过健康检查、保留数据重装。递增 `revision` 并运行 `node --test catalog.test.mjs` 和 `node catalog.mjs --images`。后者通过 Docker Buildx 检查标签对应的摘要以及 Linux amd64、arm64 支持。请保留既有 ID、镜像来源和数据路径。发布目录不会自动升级现有容器。
+先在隔离环境验证镜像可以启动、通过健康检查、保留数据重装、从旧版原地更新并在失败时回滚。递增 `revision` 并运行 `node --test` 和 `node catalog.mjs --images`。后者通过 Docker Buildx 检查标签对应的摘要以及 Linux amd64、arm64 支持。请保留既有 ID、镜像来源和数据路径。发布目录不会自动升级现有容器。
 
 ## 新增单文件 Linux 工具
 

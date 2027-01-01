@@ -1,0 +1,174 @@
+name: Follow StarSSH Sync releases
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+  repository_dispatch:
+    types: [star-ssh-sync-released]
+
+permissions: {}
+concurrency:
+  group: sync-release
+  cancel-in-progress: false
+
+jobs:
+  propose:
+    if: github.repository == 'qiweiff/star-ssh-appstore' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      unpublished: ${{ steps.publication.outputs.tag }}
+      number: ${{ steps.pr.outputs.number }}
+      head: ${{ steps.branch.outputs.head }}
+      tree: ${{ steps.branch.outputs.tree }}
+      branch: ${{ steps.branch.outputs.name }}
+      app: ${{ steps.app.outputs.app-slug }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Verify the latest published release and both GHCR platforms
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLIENT_ID: ${{ vars.SYNC_APP_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          node sync-release.mjs --write
+          if git diff --quiet -- catalog.json; then exit 0; fi
+          git diff -- catalog.json
+          if [[ -z "$CLIENT_ID" ]]; then
+            echo "::error::Configure SYNC_APP_CLIENT_ID and SYNC_APP_PRIVATE_KEY to open catalog PRs."
+            exit 1
+          fi
+          tag=$(jq -er '.apps[] | select(.id=="compose-star-ssh-sync") | .compose.tag' catalog.json)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Check for an interrupted catalog publication
+        id: publication
+        if: steps.candidate.outputs.tag == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node catalog-publication.mjs >> "$GITHUB_OUTPUT"
+      # GitHub App credentials are only used for PR creation, to start normal PR checks.
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        if: steps.candidate.outputs.tag != '' || (github.event_name == 'workflow_dispatch' && vars.SYNC_APP_CLIENT_ID != '')
+        id: app
+        with:
+          client-id: ${{ vars.SYNC_APP_CLIENT_ID }}
+          private-key: ${{ secrets.SYNC_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+      - name: Check App access on manual dry runs
+        if: steps.app.outputs.token != '' && steps.candidate.outputs.tag == ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/pulls?per_page=1" --silent
+      - name: Create or verify the exact single-commit branch
+        id: branch
+        if: steps.candidate.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.candidate.outputs.tag }}
+        run: |
+          set -euo pipefail
+          branch="feature/sync-$TAG"
+          ref="refs/heads/$branch"
+          pulls=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" -f state=all \
+            -f base=main -f "head=$GITHUB_REPOSITORY_OWNER:$branch")
+          if [[ $(jq 'length' <<< "$pulls") != 0 ]]; then
+            if ! jq -e 'length==1 and .[0].state=="open" and .[0].draft' <<< "$pulls" > /dev/null; then
+              echo "Existing closed or non-draft PR. Leaving it to the maintainer."
+              exit 0
+            fi
+            echo "existing=$(jq -er '.[0].number' <<< "$pulls")" >> "$GITHUB_OUTPUT"
+          fi
+          git add -- catalog.json
+          git diff --cached --check
+          tree=$(git write-tree)
+          gh auth setup-git
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          head=$(git ls-remote origin "$ref" | cut -f1)
+          if [[ -n "$head" ]]; then
+            git fetch --no-tags origin "$ref"
+            test "$(git rev-parse FETCH_HEAD)" = "$head"
+            test "$(git show -s --format=%P FETCH_HEAD)" = "$GITHUB_SHA"
+            test "$(git rev-parse FETCH_HEAD^{tree})" = "$tree"
+          else
+            test "$(jq 'length' <<< "$pulls")" = 0
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m "更新 StarSSH Sync 至 $TAG"
+            head=$(git rev-parse HEAD)
+            git push origin "HEAD:$ref"
+          fi
+          echo "name=$branch" >> "$GITHUB_OUTPUT"
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+      - name: Open the draft or resume verification after an interrupted run
+        if: steps.branch.outputs.head != ''
+        id: pr
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          EXISTING: ${{ steps.branch.outputs.existing }}
+          TAG: ${{ steps.candidate.outputs.tag }}
+          BRANCH: ${{ steps.branch.outputs.name }}
+        run: |
+          set -euo pipefail
+          number="$EXISTING"
+          if [[ -z "$number" ]]; then
+            body="跟随 [StarSSH $TAG](https://github.com/qiweiff/star-ssh/releases/tag/$TAG) 更新同步服务。已核对正式发布、镜像摘要和 Linux amd64、arm64 来源。目录检查通过后自动合并并签名。已安装的容器由用户确认后更新。"
+            number=$(gh api "repos/$GITHUB_REPOSITORY/pulls" --method POST -f base=main -f head="$BRANCH" \
+              -F draft=true -f title="更新 StarSSH Sync 至 $TAG" -f body="$body" --jq '.number')
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+
+  merge:
+    needs: propose
+    if: needs.propose.outputs.number != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Require catalog-check, a matching tree and unchanged release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ needs.propose.outputs.number }}
+          APP_SLUG: ${{ needs.propose.outputs.app }}
+          BRANCH: ${{ needs.propose.outputs.branch }}
+          HEAD_SHA: ${{ needs.propose.outputs.head }}
+          TREE: ${{ needs.propose.outputs.tree }}
+        run: |
+          set -euo pipefail
+          node sync-merge.mjs
+          gh auth setup-git
+          ref="refs/heads/$BRANCH"
+          git push --force-with-lease="$ref:$HEAD_SHA" origin ":$ref" || echo "::warning::Could not clean up $BRANCH"
+
+  # The merge used GITHUB_TOKEN, so dispatch the existing signing workflow explicitly.
+  publish:
+    needs: [propose, merge]
+    if: >-
+      !cancelled() && needs.propose.result == 'success' &&
+      (needs.merge.result == 'success' || needs.propose.outputs.unpublished != '')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/catalog.yml/dispatches" -f ref=main
