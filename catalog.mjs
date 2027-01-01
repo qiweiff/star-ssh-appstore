@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createPublicKey, sign, verify } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const pub = createPublicKey({ format: 'jwk', key: {
   kty: 'OKP', crv: 'Ed25519', x: 'agGVXI8EXsh57h05z_1mrEnZBY18iwIpocw9k5XThqM',
 }});
-const { values } = parseArgs({ options: { publish: {type:'boolean'}, upstream: {type:'boolean'}, images: {type:'boolean'} } });
+const { values } = parseArgs({ args: process.argv[1] === fileURLToPath(import.meta.url) ? process.argv.slice(2) : [],
+  options: { publish: {type:'boolean'}, upstream: {type:'boolean'}, images: {type:'boolean'} } });
 const raw = readFileSync(new URL('./catalog.json', import.meta.url));
 const doc = JSON.parse(raw);
 
@@ -88,6 +90,7 @@ function validateCompose(id, c) {
   }
   if (id === 'compose-star-ssh-sync') {
     assert.equal(c.image,'ghcr.io/qiweiff/star-ssh-sync');
+    assert.match(c.tag, /^v(?:0|[1-9]\d{0,4})(?:\.(?:0|[1-9]\d{0,4})){2}$/);
     assert.equal(c.port,14403);
     assert.equal(c.dataPath,'/app/data');
     assert.equal(c.healthPath,'/health');
@@ -110,11 +113,14 @@ function validateReleases(releases) {
 }
 validate(doc);
 assert(raw.length <= 32768);
+export function inspect(ref, field) {
+  return JSON.parse(execFileSync('docker', ['buildx','imagetools','inspect',ref,'--format','{{json .' + field + '}}'], {timeout:90000}));
+}
 if (values.images) {
   for (const {compose: c} of doc.apps) {
     if (!c) continue;
     const ref = c.image + ':' + c.tag;
-    const index = JSON.parse(execFileSync('docker', ['buildx','imagetools','inspect',ref,'--format','{{json .Manifest}}'], {timeout:90000}));
+    const index = inspect(ref, 'Manifest');
     assert.equal(index.digest, c.digest, ref + ' digest changed');
     for (const arch of ['amd64','arm64']) {
       assert(index.manifests.some(m => m.platform?.os === 'linux' && m.platform.architecture === arch), ref + ' missing ' + arch);
